@@ -1,63 +1,70 @@
-import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from html import escape
 
 import streamlit as st
-from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ctx
 
 import analysis
-import data
+import cached
+import export
+import scans
+import store
+import ui
+from panels import limits_panel, open_company
 
-WORKERS = 4  # more would be faster but risks Yahoo's rate limit
-
-nifty50 = st.cache_data(ttl="1d", show_spinner=False)(data.nifty50)
-
-
-# Errors are not cached, so a company that fails is fetched again next time.
-@st.cache_data(ttl="1h", show_spinner=False)
-def check_company(symbol):
-    prices = data.price_history(symbol)
-    info = data.company_info(symbol)
-    if len(prices) < 2 or not info.get("marketCap"):
-        raise ValueError(f"Incomplete data for {symbol}")
-    return analysis.checklist(info, analysis.add_indicators(prices), data.annual_results(symbol))
+SECONDS_EACH = 0.45  # measured with four downloads at a time
 
 
-def scan(companies):
-    ctx = get_script_run_ctx()
-    done, failed = {}, []
-    bar = st.progress(0.0, "Checking companies…")
-    with ThreadPoolExecutor(
-        WORKERS, initializer=lambda: add_script_run_ctx(threading.current_thread(), ctx)
-    ) as pool:
-        jobs = {pool.submit(check_company, s): s for s in companies["Symbol"]}
-        for count, job in enumerate(as_completed(jobs), 1):
-            try:
-                done[jobs[job]] = job.result()
-            except Exception:  # one bad company must not stop the scan
-                failed.append(jobs[job])
-            bar.progress(count / len(jobs), f"Checked {count} of {len(jobs)} companies")
-    bar.empty()
-    return done, sorted(failed)
+def leaders(table, done):
+    """Cards for the three best companies in the current list."""
+    top = table[table["Rank"].notna()].head(3)
+    for column, row in zip(st.columns(3), top.to_dict("records")):
+        with column, st.container(key=f"card-top{row['Rank']}"):
+            ui.html(f'<div class="sa-top"><div class="n">Rank {row["Rank"]}</div>'
+                    f'<h3 title="{escape(row["Company"])}">{escape(row["Company"])}</h3>'
+                    f'<div class="n">{escape(row["Industry"])}</div>'
+                    f'<div class="row"><b>{row["Score"]:.0f}%</b>'
+                    f'<span class="muted">{row["Passed"]} checks</span></div>'
+                    f'{ui.segments(done[row["Symbol"]])}</div>')
+            if st.button("Open analysis", key=f"open-{row['Symbol']}", width="stretch"):
+                open_company(row["Symbol"])
 
 
 def main():
-    st.title("Nifty 50 screener")
-    st.caption("Runs the checklist on every Nifty 50 company and ranks them by the share of "
-               "checks passed. Ties are ordered by checks passed, then return on equity.")
-    if not st.session_state.get("scan_started"):
-        st.write("The first scan takes about half a minute. Results are then kept for an hour.")
-        if not st.button("Run screener", type="primary"):
-            return
-        st.session_state["scan_started"] = True
-        st.rerun()  # clears the button and note
-
-    companies = nifty50()
-    done, failed = scan(companies)
-    if failed:
-        st.warning(f"Could not load {len(failed)}: {', '.join(failed)}. "
-                   "They are left out of the ranking; reload to try them again.")
-    if not done:
+    ui.page_header("Nifty screener", "Every company in the index, ranked by the share of "
+                   "checklist rules it passes.")
+    size = st.segmented_control("Index", [50, 100, 200, 500], default=50, required=True,
+                                format_func=lambda n: f"Nifty {n}")
+    companies = cached.nifty(size)
+    symbols = list(companies["Symbol"])
+    measured = scans.saved_today(symbols)
+    # Failures are remembered, so moving a slider does not fetch them all again.
+    failed = st.session_state.setdefault("scan-failed", set())
+    missing = [s for s in symbols if s not in measured and s not in failed]
+    if missing:
+        if st.session_state.get("scan-size") != size:
+            st.write(f"{len(measured)} of {size} companies are ready. Fetching the other {len(missing)} "
+                     f"takes about {ui.duration(len(missing) * SECONDS_EACH)}. Results are then kept "
+                     "for the day, and a scan you stop carries on where it left off.")
+            if not st.button("Run screener", type="primary"):
+                return
+            st.session_state["scan-size"] = size
+            st.rerun()  # clears the button and note
+        fetched, new_failures = cached.for_each(scans.fetch, missing)
+        measured |= fetched
+        failed.update(new_failures)
+    left_out = [s for s in symbols if s in failed and s not in measured]
+    if left_out:
+        shown = ", ".join(left_out[:10]) + (f" and {len(left_out) - 10} more" if len(left_out) > 10 else "")
+        st.warning(f"Could not load {len(left_out)}: {shown}. They are left out of the ranking. If there "
+                   "are many, Yahoo Finance is limiting requests: wait a few minutes first.")
+        if st.button("Try them again"):
+            failed.clear()
+            st.session_state["scan-size"] = size
+            st.rerun()
+    if not measured:
         return
+    limits = store.load()["limits"]
+    limits_panel(limits)
+    done = {symbol: analysis.judge(m, limits) for symbol, m in measured.items()}
     table = analysis.rank(companies, done)
 
     left, right = st.columns(2)
@@ -69,9 +76,17 @@ def main():
     passes = {s: {c["short"] for c in checks if c["passed"]} for s, checks in done.items()}
     table = table[[set(required) <= passes[s] for s in table["Symbol"]]]
 
-    st.write(f"**{len(table)} of {len(done)} companies.** Select a row to open its full analysis.")
+    with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+        st.markdown(f"**{len(table)} of {len(done)} companies.** Select a row in the table to open "
+                    "its full analysis.", width="content")
+        if not table.empty:
+            rules = max(done.values(), key=len)  # a company that every rule applies to
+            st.download_button(
+                "Download Excel", export.workbook({"Ranking": table, "Rules": export.limits_table(rules)}),
+                f"nifty{size}-screener.xlsx", export.MIME, icon=":material/download:", on_click="ignore")
     if table.empty:
         return
+    leaders(table, done)
     number = st.column_config.NumberColumn
     picked = st.dataframe(
         table, hide_index=True, width="stretch", height=600,
@@ -85,10 +100,10 @@ def main():
         })
     rows = picked.selection.rows
     if rows and rows[0] < len(table):
-        st.session_state["query"] = table.iloc[rows[0]]["Symbol"]
-        st.switch_page("views/stock.py")
-    st.caption("General rules of thumb, not a recommendation to buy or sell. ROE, growth and "
-               "'vs 200-day' are percentages. Financial companies skip the debt check.")
+        open_company(table.iloc[rows[0]]["Symbol"])
+    st.caption("Figures are from the first scan of the day. General rules of thumb, not a recommendation to buy or sell. ROE, growth and "
+               "'vs 200-day' are percentages. Financial companies skip the debt check. "
+               "Equal scores are ordered by checks passed, then return on equity.")
 
 
 try:

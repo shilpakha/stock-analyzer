@@ -48,13 +48,13 @@ def run_checklist(info, profit=(10, 10.5)):
     close = series(range(100, 400))
     prices = analysis.add_indicators(pd.DataFrame({"Close": close}))
     results = pd.DataFrame({"Revenue": [100, 120], "Net profit": list(profit)})
-    return {c["rule"]: c for c in analysis.checklist(info, prices, results)}
+    return {c["rule"]: c for c in analysis.judge(analysis.measure(info, prices, results))}
 
 
 def test_checklist_units_and_outcomes():
     checks = run_checklist({"returnOnEquity": 0.2, "debtToEquity": 44.0, "trailingPE": 30})
     assert checks["Return on equity is at least 15%"]["value"] == "20.0%"
-    assert checks["Debt is no more than equity (ratio up to 1)"]["passed"] is True
+    assert checks["Debt is up to 1 times equity"]["passed"] is True
     assert checks["Price is up to 25 times earnings (P/E)"]["passed"] is False
     assert checks["Revenue grew at least 10% a year"]["passed"] is True
     assert checks["Net profit grew at least 10% a year"]["passed"] is False
@@ -97,3 +97,15 @@ def test_losses_fail_instead_of_counting_as_missing():
     # A past loss followed by profit has no meaningful growth rate.
     recovered = {c["short"]: c for c in run_checklist({}, profit=(-2, 10)).values()}
     assert recovered["Profit growth"]["passed"] is None
+
+
+def test_limits_change_the_outcome():
+    close = series(range(100, 400))
+    prices = analysis.add_indicators(pd.DataFrame({"Close": close}))
+    results = pd.DataFrame({"Revenue": [100, 120], "Net profit": [10, 10.5]})
+    measures = analysis.measure({"trailingPE": 30, "returnOnEquity": 0.12}, prices, results)
+    limits = {**analysis.DEFAULT_LIMITS, "pe": 35, "roe": 12}
+    before = {c["short"]: c["passed"] for c in analysis.judge(measures)}
+    after = {c["short"]: c["passed"] for c in analysis.judge(measures, limits)}
+    assert (before["P/E"], before["ROE"]) == (False, False)
+    assert (after["P/E"], after["ROE"]) == (True, True)

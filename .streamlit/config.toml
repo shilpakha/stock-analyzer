@@ -1,6 +1,39 @@
-[theme]
-base = "light"
-primaryColor = "#257de0"
-
 [browser]
 gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, 'Segoe UI', sans-serif"
+headingFontWeights = [600, 600, 600]
+baseRadius = "8px"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#257de0"
+backgroundColor = "#f3f6f9"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#14202e"
+borderColor = "#dbe2ea"
+dataframeHeaderBackgroundColor = "#f8fafc"
+
+[theme.dark]
+primaryColor = "#338ced"
+backgroundColor = "#0b0f14"
+secondaryBackgroundColor = "#141a21"
+textColor = "#e9eef4"
+borderColor = "#28313c"
+dataframeHeaderBackgroundColor = "#19212a"
+
+[theme.light.sidebar]
+backgroundColor = "#0f1c2c"
+secondaryBackgroundColor = "#1b2c40"
+textColor = "#dfe8f2"
+borderColor = "#0f1c2c"
+
+[theme.dark.sidebar]
+backgroundColor = "#0f151c"
+secondaryBackgroundColor = "#1b2530"
+textColor = "#dfe8f2"
+borderColor = "#28313c"

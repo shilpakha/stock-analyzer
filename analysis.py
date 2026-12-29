@@ -5,6 +5,7 @@ import pandas as pd
 
 TRADING_DAYS = 252
 CHECK_NAMES = ["ROE", "Debt/equity", "Revenue growth", "Profit growth", "P/E", "vs 200-day", "RSI"]
+DEFAULT_LIMITS = {"roe": 15, "debt": 1.0, "revenue": 10, "profit": 10, "pe": 25, "rsi": [30, 70]}
 MIN_CHECKS = 4  # fewer known results than this is too little to rank on
 
 
@@ -63,45 +64,60 @@ def number(value) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def checklist(info: dict, prices: pd.DataFrame, results: pd.DataFrame) -> list[dict]:
-    """Simple rules of thumb. passed is None when the data is missing."""
-    checks = []
+def measure(info: dict, prices: pd.DataFrame, results: pd.DataFrame) -> list[dict]:
+    """The figure behind each check, before any limit is applied."""
+    measures = []
 
-    def add(area, short, rule, value, test, unit="", loss=False):
-        value = number(value)
-        # P/E and growth are undefined for a loss, but a loss is a fail, not a gap.
-        missing, failed = ("Loss", False) if loss else ("No data", None)
-        checks.append({
-            "area": area,
-            "short": short,
-            "number": value,
-            "rule": rule,
-            "value": missing if value is None else f"{value:,.1f}{unit}",
-            "passed": failed if value is None else bool(test(value)),
-        })
+    def add(area, short, value, loss=False):
+        measures.append({"area": area, "short": short, "number": number(value), "loss": loss})
 
     roe = number(info.get("returnOnEquity"))
-    add("Quality", "ROE", "Return on equity is at least 15%",
-        None if roe is None else roe * 100, lambda v: v >= 15, "%")
+    add("Quality", "ROE", None if roe is None else roe * 100)
     # Lenders borrow as their business, so this rule does not suit them.
     if info.get("sector") != "Financial Services":
         debt = number(info.get("debtToEquity"))  # Yahoo sends a percentage
-        add("Quality", "Debt/equity", "Debt is no more than equity (ratio up to 1)",
-            None if debt is None else debt / 100, lambda v: v <= 1)
-    add("Growth", "Revenue growth", "Revenue grew at least 10% a year",
-        growth_rate(results["Revenue"]), lambda v: v >= 10, "%")
-    add("Growth", "Profit growth", "Net profit grew at least 10% a year",
-        growth_rate(results["Net profit"]), lambda v: v >= 10, "%",
-        loss=len(results) > 0 and results["Net profit"].iloc[-1] <= 0)
-    add("Valuation", "P/E", "Price is up to 25 times earnings (P/E)",
-        info.get("trailingPE"), lambda v: 0 < v <= 25,
+        add("Quality", "Debt/equity", None if debt is None else debt / 100)
+    add("Growth", "Revenue growth", growth_rate(results["Revenue"]))
+    add("Growth", "Profit growth", growth_rate(results["Net profit"]),
+        loss=len(results) > 0 and bool(results["Net profit"].iloc[-1] <= 0))
+    add("Valuation", "P/E", info.get("trailingPE"),
         loss=(number(info.get("trailingEps")) or 0) < 0)
     last = prices.iloc[-1]
-    add("Trend", "vs 200-day", "Price is above its 200-day average",
-        (last["Close"] / last["SMA200"] - 1) * 100, lambda v: v > 0, "%")
-    add("Trend", "RSI", "RSI is between 30 and 70",
-        last["RSI"], lambda v: 30 <= v <= 70)
+    add("Trend", "vs 200-day", (last["Close"] / last["SMA200"] - 1) * 100)
+    add("Trend", "RSI", last["RSI"])
+    return measures
+
+
+def judge(measures: list[dict], limits: dict = DEFAULT_LIMITS) -> list[dict]:
+    """Apply the limits. passed is None when the data is missing."""
+    low, high = limits["rsi"]
+    rules = {  # short name: (rule, test, unit)
+        "ROE": (f"Return on equity is at least {limits['roe']:g}%", lambda v: v >= limits["roe"], "%"),
+        "Debt/equity": (f"Debt is up to {limits['debt']:g} times equity", lambda v: v <= limits["debt"], ""),
+        "Revenue growth": (f"Revenue grew at least {limits['revenue']:g}% a year",
+                           lambda v: v >= limits["revenue"], "%"),
+        "Profit growth": (f"Net profit grew at least {limits['profit']:g}% a year",
+                          lambda v: v >= limits["profit"], "%"),
+        "P/E": (f"Price is up to {limits['pe']:g} times earnings (P/E)", lambda v: 0 < v <= limits["pe"], ""),
+        "vs 200-day": ("Price is above its 200-day average", lambda v: v > 0, "%"),
+        "RSI": (f"RSI is between {low:g} and {high:g}", lambda v: low <= v <= high, ""),
+    }
+    checks = []
+    for m in measures:
+        rule, test, unit = rules[m["short"]]
+        value = m["number"]
+        # P/E and growth are undefined for a loss, but a loss is a fail, not a gap.
+        missing, failed = ("Loss", False) if m["loss"] else ("No data", None)
+        checks.append({**m, "rule": rule,
+                       "value": missing if value is None else f"{value:,.1f}{unit}",
+                       "passed": failed if value is None else bool(test(value))})
     return checks
+
+
+def score(checks: list[dict]) -> tuple[int, int]:
+    """(checks passed, checks that had data)"""
+    known = [c["passed"] for c in checks if c["passed"] is not None]
+    return sum(known), len(known)
 
 
 def rank(companies: pd.DataFrame, checks: dict[str, list[dict]]) -> pd.DataFrame:
@@ -111,14 +127,13 @@ def rank(companies: pd.DataFrame, checks: dict[str, list[dict]]) -> pd.DataFrame
         results = checks.get(company["Symbol"])
         if results is None:
             continue
-        known = [c for c in results if c["passed"] is not None]
-        passed = sum(c["passed"] for c in known)
+        passed, known = score(results)
         numbers = {c["short"]: c["number"] for c in results}
         rows.append({
             **company,
-            "Score": passed / len(known) * 100 if len(known) >= MIN_CHECKS else None,
-            "Passed": f"{passed} of {len(known)}",
-            "Failed": ", ".join(c["short"] for c in known if not c["passed"]),
+            "Score": passed / known * 100 if known >= MIN_CHECKS else None,
+            "Passed": f"{passed} of {known}",
+            "Failed": ", ".join(c["short"] for c in results if c["passed"] is False),
             "No data": ", ".join(c["short"] for c in results if c["passed"] is None),
             **{name: numbers.get(name) for name in CHECK_NAMES},
             "_passed": passed,
