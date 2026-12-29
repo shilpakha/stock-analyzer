@@ -16,7 +16,7 @@ First-time setup on another computer:
 
 - `data.py`: fetches data. Change only this file to switch source.
 - `analysis.py`: indicators, risk figures, checklist rules and default limits.
-- `app.py`: starts the app and its five pages.
+- `app.py`: starts the app and its six pages.
 - `views/my_portfolio.py`: holdings, profit or loss, and watchlist.
 - `portfolio.py`: portfolio calculations. `export.py`: Excel files.
 - `store.py`: saves your purchases, watchlist, alerts and checklist limits in `user_data/portfolio.json`.
@@ -24,10 +24,13 @@ First-time setup on another computer:
 - `cached.py`, `panels.py`: cached data and controls shared by the pages.
 - `ui.py`, `assets/` and `.streamlit/config.toml`: the look (colours, fonts, cards, light and dark themes).
 - `views/stock.py`: full analysis of one stock.
+- `views/bazaar_beat.py`: Bazaar Beat, the market news page.
+- `news.py`: collects the news feeds, groups reports of one event and ranks them, in `user_data/news.db`.
+  `companies.py`: recognises Nifty 500 companies in headlines.
 - `views/screener.py`: ranks the Nifty 50, 100, 200 or 500 by the checklist. `scans.py` keeps each day's figures.
 - `views/strategy.py` and `backtest.py`: test a price rule on past prices.
 - `views/my_alerts.py`, `alerts.py` and `check_alerts.py`: alerts, and the script that sends them to Telegram.
-- `valuation.py`: P/E history and fair value. `ai.py`: AI summaries.
+- `valuation.py`: P/E history and fair value. `ai.py`: AI summaries and news analysis.
 - `tests/`: run with `.\.venv\Scripts\python.exe -m pytest`.
 
 ## Alerts
@@ -38,6 +41,17 @@ Alerts are checked when you open the Alerts page, or when this runs:
 
 The Alerts page explains how to have them sent to Telegram. Keep the bot token in the
 `TELEGRAM_BOT_TOKEN` environment variable, never in a file here.
+
+## Bazaar Beat
+
+News comes from the public feeds of the Economic Times, Mint, BusinessLine, CNBC-TV18 and the RBI.
+Opening the page fetches them if the last check was over 15 minutes ago. Stories are kept for 7 days.
+
+Tone and impact start as a rough guess from the headline. Press "Analyse 20 stories with Claude" to have Claude read
+the stories instead (see below). Points or headlines with a number that no outlet gave are discarded.
+
+Only headlines and links are shown, never the outlets' own text. Check each outlet's terms before
+making this public.
 
 ## AI summaries
 

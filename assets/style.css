@@ -56,6 +56,20 @@
 .sa-top .row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 14px; }
 .sa-top .row b { font-size: 1.6rem; font-weight: 600; letter-spacing: -.02em; }
 
+/* Bazaar Beat */
+.bb-story { padding: 14px 0; border-top: 1px solid var(--line); }
+.bb-story:first-child { border-top: 0; padding-top: 0; }
+.bb-story:last-child { padding-bottom: 0; }
+.bb-story h3 { font-size: 1rem; line-height: 1.4; font-weight: 600; margin: 4px 0; padding: 0; text-wrap: pretty; }
+.bb-story.lead h3 { font-size: 1.5rem; line-height: 1.25; letter-spacing: -.01em; margin: 8px 0; text-wrap: balance; }
+.bb-story ul { margin: 6px 0 8px; padding-left: 1.1rem; font-size: .925rem; }
+.bb-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: .82rem; color: var(--muted); }
+.bb-meta b { font-weight: 500; color: var(--ink); }
+.bb-meta a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.bb-meta a:hover { color: var(--accent); }
+.bb-tone { font-weight: 500; } .bb-tone i { font-style: normal; font-size: .75em; }
+.bb-tone.good { color: var(--up); } .bb-tone.bad { color: var(--down); }
+
 @media (max-width: 640px) {
   .stMainBlockContainer { padding-top: 5rem; }
   .sa-head h1, .sa-price b { font-size: 1.6rem; }
