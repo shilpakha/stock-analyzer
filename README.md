@@ -22,6 +22,7 @@ First-time setup on another computer:
 - `store.py`: saves your purchases, watchlist, alerts and checklist limits in `user_data/portfolio.json`.
   That file stays on this computer and is not uploaded to GitHub, so back it up yourself.
 - `cached.py`, `panels.py`: cached data and controls shared by the pages.
+- `theme_switch.py`: the Light, Dark and Auto switch in the sidebar.
 - `ui.py`, `assets/` and `.streamlit/config.toml`: the look (colours, fonts, cards, light and dark themes).
 - `views/stock.py`: full analysis of one stock.
 - `views/bazaar_beat.py`: Bazaar Beat, the market news page.

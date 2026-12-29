@@ -2,7 +2,7 @@
 gatherUsageStats = false
 
 [client]
-toolbarMode = "minimal"
+toolbarMode = "viewer"  # the theme switch needs the menu this shows
 
 [theme]
 font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, 'Segoe UI', sans-serif"
