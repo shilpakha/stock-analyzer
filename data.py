@@ -6,6 +6,12 @@ import pandas as pd
 import peewee  # installed with yfinance, which uses it for a small cache on disk
 import yfinance as yf
 
+import demo
+
+SOURCE = "Yahoo Finance"
+INDEX_SYMBOL, INDEX_NAME = "^NSEI", "Nifty 50"
+DEFAULT_COMPANY = "Reliance Industries"
+
 RETRY_WAITS = (0.1, 0.3, 1.0)  # seconds
 
 
@@ -153,3 +159,9 @@ def peers(symbol: str, industry: str, exchange: str) -> pd.DataFrame:
                           "Symbol": q["symbol"], "Market cap": q.get("marketCap")}
                          for q in quotes if q["symbol"] != symbol][:6],
                         columns=["Company", "Symbol", "Market cap"])
+
+
+if demo.ON:  # the public demo replaces everything above, so it never uses the network
+    from sample_data import (  # noqa: F401
+        DEFAULT_COMPANY, INDEX_NAME, INDEX_SYMBOL, SOURCE, annual_results, cash_flow, company_info,
+        dividends_by_year, nifty, peers, plain_close, price_history, quarterly_results, search, yearly_eps)

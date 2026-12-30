@@ -6,6 +6,8 @@ import streamlit as st
 
 import analysis
 import cached
+import data
+import demo
 import export
 import portfolio
 import store
@@ -38,7 +40,7 @@ def signed(value, suffix="", digits=0):
 def add_purchase(symbol, name):
     s = st.session_state
     store.add_purchase(symbol, name, s["buy-quantity"], s["buy-price"], s["buy-date"])
-    s["buy-company"], s["buy-quantity"], s["buy-price"] = "", None, None
+    s["buy-company"], s["buy-quantity"], s["buy-price"] = None if demo.ON else "", None, None
 
 
 def purchase_form(expanded):
@@ -68,15 +70,15 @@ def summary(currency, table, purchases, quotes):
     ]
     note = ""
     if currency == "INR":
-        nifty = cached.price_history("^NSEI", "max")
+        nifty = cached.price_history(data.INDEX_SYMBOL, "max")
         own = [p for p in purchases if quotes.get(p["symbol"], {}).get("currency") == currency]
         versus = None if nifty.empty else portfolio.against_index(own, quotes, nifty["Close"])
         if versus:
-            stats.append(("Same money in Nifty 50", f"{versus['index_value']:,.0f}",
+            stats.append((f"Same money in {data.INDEX_NAME}", f"{versus['index_value']:,.0f}",
                           signed(versus["index_pct"], "%", 1)))
             gap = versus["own_pct"] - versus["index_pct"]
             note = (f"You are {abs(gap):.1f} percentage points {'ahead of' if gap >= 0 else 'behind'} "
-                    "where you would be if you had bought the Nifty 50 on the same dates. ")
+                    f"where you would be if you had bought the {data.INDEX_NAME} on the same dates. ")
             if versus["left_out"]:
                 note += f"{versus['left_out']} purchases older than the index data are left out of this. "
     ui.stat_strip(stats)
@@ -199,7 +201,8 @@ def watchlist_tab(watchlist, quotes, limits):
 
 
 def main():
-    ui.page_header("My portfolio", "Your holdings and watchlist, saved only on this computer.")
+    ui.page_header("My portfolio", "Sample holdings to start with. Add, edit or remove what you like."
+                   if demo.ON else "Your holdings and watchlist, saved only on this computer.")
     saved = store.load()
     purchases, watchlist = saved["purchases"], saved["watchlist"]
     symbols = list(dict.fromkeys(x["symbol"] for x in purchases + watchlist))

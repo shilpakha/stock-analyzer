@@ -1,4 +1,5 @@
 """Your watchlist, purchases, alerts and checklist limits, saved in one file on this computer."""
+import copy
 import json
 import os
 import threading
@@ -6,13 +7,33 @@ import uuid
 from pathlib import Path
 
 import analysis
+import demo
 
 # user_data/ is in .gitignore, so none of this reaches GitHub.
 FOLDER = Path(os.environ.get("STOCK_ANALYZER_DATA") or Path(__file__).parent / "user_data")
 _lock = threading.RLock()
 
 
+def _visitor() -> dict:
+    """In the public demo, each visitor's data stays in their own session and is never written to disk."""
+    import streamlit as st
+
+    import sample_data
+    if "demo-data" not in st.session_state:
+        st.session_state["demo-data"] = {**sample_data.starting_state(),
+                                         "limits": copy.deepcopy(analysis.DEFAULT_LIMITS)}
+    return st.session_state["demo-data"]
+
+
+def reset_demo():
+    import streamlit as st
+
+    st.session_state.pop("demo-data", None)
+
+
 def load() -> dict:
+    if demo.ON:
+        return copy.deepcopy(_visitor())
     saved = {}
     path = FOLDER / "portfolio.json"
     if path.exists():
@@ -30,6 +51,9 @@ def load() -> dict:
 
 
 def _change(edit):
+    if demo.ON:
+        edit(_visitor())
+        return
     with _lock:
         state = load()
         edit(state)

@@ -2,16 +2,20 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-import ai
 import analysis
 import cached
+import data
+import demo
 import export
 import scans
 import store
 import ui
 import valuation
 from cached import annual_results, company_info, price_history, search
-from panels import limits_panel
+from panels import limits_panel, sample_names
+
+if not demo.ON:  # the demo has no AI, and this library is slow to load
+    import ai
 
 PERIODS = {"6 months": 6, "1 year": 12, "3 years": 36, "5 years": 60}
 MAX_COMPARE = 4
@@ -92,7 +96,7 @@ def overview(info, prices, view, currency):
 
 def financials(symbol, info, results):
     if results.empty:
-        st.info("Yahoo Finance has no annual results for this one.")
+        st.info(f"{data.SOURCE} has no annual results for this one.")
         return
     # Some companies trade in one currency and report in another (e.g. Infosys).
     currency = info.get("financialCurrency") or info.get("currency", "")
@@ -116,7 +120,7 @@ def quarters(symbol, currency):
     results = cached.quarterly_results(symbol)
     recent = len(results) and results.index[-1] >= pd.Timestamp.today() - pd.Timedelta(days=200)
     if len(results) < 3 or not recent:
-        st.info("Yahoo Finance has no recent run of quarterly results for this company.")
+        st.info(f"{data.SOURCE} has no recent run of quarterly results for this company.")
         return
     unit, unit_name = scale_for(currency)
     table = (results / unit).round(1)
@@ -125,8 +129,9 @@ def quarters(symbol, currency):
         with column:
             ui.bars(table[[name]], f"{name} by quarter ({currency} {unit_name})",
                     f"quarter-{name.split()[-1].lower()}", [color])
-    st.caption("Quarters that Yahoo Finance does not have are left out, so check the dates "
-               "before comparing neighbouring bars.")
+    if not demo.ON:
+        st.caption("Quarters that Yahoo Finance does not have are left out, so check the dates "
+                   "before comparing neighbouring bars.")
 
 
 def cash_and_dividends(symbol, info, currency):
@@ -140,7 +145,7 @@ def cash_and_dividends(symbol, info, currency):
             st.info("Cash flow is not shown for banks and lenders: customers' deposits and loans "
                     "pass through it, so it says little about the business.")
         elif cash.empty:
-            st.info("Yahoo Finance has no cash flow figures for this one.")
+            st.info(f"{data.SOURCE} has no cash flow figures for this one.")
         else:
             table = (cash / unit).round(1)
             table.index = table.index.strftime("%b %Y")
@@ -215,7 +220,7 @@ def peers_tab(symbol, info, rows, currency):
     industry, exchange = info.get("industry"), info.get("exchange")
     others = cached.peers(symbol, industry, exchange) if industry and exchange else pd.DataFrame()
     if others.empty:
-        st.info("Yahoo Finance lists no similar companies for this one.")
+        st.info(f"{data.SOURCE} lists no similar companies for this one.")
         return
     measured = scans.saved_today(others["Symbol"])
     more, failed = cached.for_each(scans.fetch, [s for s in others["Symbol"] if s not in measured])
@@ -298,6 +303,8 @@ def excel_file(symbol, name, currency, results_currency, rows, results, prices):
 def actions(symbol, info, rows, results, prices, watchlist):
     name = info.get("longName") or symbol
     currency = info.get("currency", "")
+    make_file = lambda: excel_file(symbol, name, currency, info.get("financialCurrency") or currency,
+                                   rows, results, prices)
     with st.container(horizontal=True):
         if symbol in [w["symbol"] for w in watchlist]:
             st.button("On your watchlist", icon=":material/bookmark_added:",
@@ -307,8 +314,7 @@ def actions(symbol, info, rows, results, prices, watchlist):
                       on_click=store.watch, args=(symbol, name))
         st.download_button(
             "Download Excel",
-            excel_file(symbol, name, currency, info.get("financialCurrency") or currency,
-                       rows, results, prices),
+            make_file if demo.ON else make_file(),  # the demo makes it only when it is clicked
             f"{symbol}.xlsx", export.MIME, icon=":material/download:", on_click="ignore")
 
 
@@ -324,9 +330,14 @@ def checks(rows, limits):
 
 
 def compare(symbol, months):
-    text = st.text_input("Compare with (symbols separated by commas)", "^NSEI",
-                         help="^NSEI is the Nifty 50. NSE shares end in .NS and BSE shares in .BO.")
-    others = [s.strip().upper() for s in text.split(",") if s.strip()]
+    if demo.ON:
+        names = {data.INDEX_SYMBOL: "Sample market index", **sample_names()}
+        others = st.multiselect("Compare with", [s for s in names if s != symbol], [data.INDEX_SYMBOL],
+                                format_func=names.get, max_selections=MAX_COMPARE - 1)
+    else:
+        text = st.text_input("Compare with (symbols separated by commas)", "^NSEI",
+                             help="^NSEI is the Nifty 50. NSE shares end in .NS and BSE shares in .BO.")
+        others = [s.strip().upper() for s in text.split(",") if s.strip()]
     symbols = list(dict.fromkeys([symbol, *others]))
     if len(symbols) > MAX_COMPARE:
         st.warning(f"Showing the first {MAX_COMPARE} symbols only.")
@@ -355,20 +366,34 @@ def compare(symbol, months):
     st.caption("Each line is in its own currency; exchange rates are not included.")
 
 
-def main():
+def choose_sample(left):
+    names = sample_names()
+    if st.session_state.get("query") not in names:
+        st.session_state["query"] = data.DEFAULT_COMPANY
+    return left.selectbox("Sample company", list(names), format_func=names.get, key="query")
+
+
+def search_company(left, middle):
+    """Returns the chosen symbol, or None after telling the user what to do."""
     # The screener sets "query" to open a company here.
-    st.session_state.setdefault("query", "Reliance Industries")
-    left, middle, right = st.columns([3, 4, 4])
+    st.session_state.setdefault("query", data.DEFAULT_COMPANY)
     query = left.text_input("Company name or symbol", key="query", icon=":material/search:").strip()
     if not query:
         st.info("Type a company name to begin.")
-        return
+        return None
     matches = search(query)
     if not matches:
         st.warning("No match found. Try the full name, or a symbol such as TCS.NS.")
-        return
+        return None
     names = {m["symbol"]: f"{m['name']} · {m['symbol']} · {m['exchange']}" for m in matches}
-    symbol = middle.selectbox("Match", list(names), format_func=names.get)
+    return middle.selectbox("Match", list(names), format_func=names.get)
+
+
+def main():
+    left, middle, right = st.columns([3, 4, 4])
+    symbol = choose_sample(left) if demo.ON else search_company(left, middle)
+    if not symbol:
+        return
     months = PERIODS[right.segmented_control("Period", list(PERIODS), default="1 year", required=True)]
 
     with st.spinner("Fetching data…"):
@@ -395,6 +420,8 @@ def main():
         "Compare": lambda: compare(symbol, months),
         "AI summary": lambda: ai_tab(symbol, info, rows, results, prices),
     }
+    if demo.ON:
+        del pages["AI summary"]
     # A tab loads its data when first opened, then stays so that its settings are kept.
     if st.session_state.get("opened", (None,))[0] != symbol:
         st.session_state["opened"] = (symbol, set())

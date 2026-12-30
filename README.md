@@ -12,6 +12,17 @@ First-time setup on another computer:
     py -m venv .venv
     .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
+## Public demo
+
+`demo_app.py` runs the same pages with 30 made-up companies. It uses no internet data, AI, news or
+Telegram. Each visitor's changes stay in their own session and are never written to disk, so it is
+safe to publish. Do not publish `app.py`: everyone would share, and could change, one portfolio.
+
+    .\.venv\Scripts\python.exe -m streamlit run demo_app.py
+    .\.venv\Scripts\python.exe -m pytest demo_tests
+
+- `demo.py`: the switch that only `demo_app.py` turns on. `sample_data.py`: the companies and prices.
+
 ## Files
 
 - `data.py`: fetches data. Change only this file to switch source.

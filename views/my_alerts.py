@@ -6,6 +6,7 @@ import streamlit as st
 import alerts
 import cached
 import check_alerts
+import demo
 import store
 import ui
 from panels import pick_company
@@ -43,8 +44,8 @@ def chooser(items, label, key, actions):
 
 
 def main():
-    ui.page_header("Alerts", "Checked each time you open this page, using daily prices "
-                   "that can be 15 minutes old or more.")
+    ui.page_header("Alerts", "Checked each time you open this page, using "
+                   + ("sample prices." if demo.ON else "daily prices that can be 15 minutes old or more."))
     waiting = [a for a in store.load()["alerts"] if not a.get("met")]
     figures, failed = cached.for_each(figures_for, list(dict.fromkeys(a["symbol"] for a in waiting)))
     if failed:
@@ -72,6 +73,8 @@ def main():
             "RSI now": st.column_config.NumberColumn(format="%.1f")})
         chooser(waiting, "Remove alerts", "waiting", {"Remove": store.remove_alerts})
 
+    if demo.ON:
+        return
     with st.expander("Get alerts on Telegram", icon=":material/send:"):
         st.write("Telegram is set up." if check_alerts.telegram_ready() else "Telegram is not set up yet.")
         st.markdown(

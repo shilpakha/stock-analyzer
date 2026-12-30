@@ -4,6 +4,7 @@ import streamlit as st
 
 import analysis
 import cached
+import demo
 import export
 import scans
 import store
@@ -29,10 +30,11 @@ def leaders(table, done):
 
 
 def main():
-    ui.page_header("Nifty screener", "Every company in the index, ranked by the share of "
+    ui.page_header("Screener" if demo.ON else "Nifty screener",
+                   f"Every {'sample company' if demo.ON else 'company in the index'}, ranked by the share of "
                    "checklist rules it passes.")
-    size = st.segmented_control("Index", [50, 100, 200, 500], default=50, required=True,
-                                format_func=lambda n: f"Nifty {n}")
+    size = 0 if demo.ON else st.segmented_control("Index", [50, 100, 200, 500], default=50, required=True,
+                                                  format_func=lambda n: f"Nifty {n}")
     companies = cached.nifty(size)
     symbols = list(companies["Symbol"])
     measured = scans.saved_today(symbols)
@@ -83,7 +85,7 @@ def main():
             rules = max(done.values(), key=len)  # a company that every rule applies to
             st.download_button(
                 "Download Excel", export.workbook({"Ranking": table, "Rules": export.limits_table(rules)}),
-                f"nifty{size}-screener.xlsx", export.MIME, icon=":material/download:", on_click="ignore")
+                "sample-screener.xlsx" if demo.ON else f"nifty{size}-screener.xlsx", export.MIME, icon=":material/download:", on_click="ignore")
     if table.empty:
         return
     leaders(table, done)
@@ -101,7 +103,7 @@ def main():
     rows = picked.selection.rows
     if rows and rows[0] < len(table):
         open_company(table.iloc[rows[0]]["Symbol"])
-    st.caption("Figures are from the first scan of the day. General rules of thumb, not a recommendation to buy or sell. ROE, growth and "
+    st.caption(("" if demo.ON else "Figures are from the first scan of the day. ") + "General rules of thumb, not a recommendation to buy or sell. ROE, growth and "
                "'vs 200-day' are percentages. Financial companies skip the debt check. "
                "Equal scores are ordered by checks passed, then return on equity.")
 

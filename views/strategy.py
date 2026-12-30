@@ -5,6 +5,7 @@ import streamlit as st
 import analysis
 import backtest
 import cached
+import data
 import ui
 from panels import pick_company
 
@@ -28,7 +29,7 @@ def settings(strategy):
 def main():
     ui.page_header("Strategy test", "See how a simple price rule would have done in the past, "
                    "compared with buying once and holding.")
-    symbol, name = pick_company("test", "Reliance Industries")
+    symbol, name = pick_company("test", data.DEFAULT_COMPANY)
     left, right = st.columns([3, 1])
     strategy = left.selectbox("Rule", list(backtest.STRATEGIES), format_func=backtest.STRATEGIES.get)
     cost = right.number_input("Cost per trade (%)", 0.0, 5.0, 0.2, 0.05,

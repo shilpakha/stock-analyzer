@@ -6,6 +6,8 @@ from typing import Literal
 import anthropic
 import pydantic
 
+import demo
+
 MODEL = "claude-opus-5-6"
 INSTRUCTIONS = """You explain companies to an ordinary investor in plain English.
 Use only the figures in the message. Do not add facts, news or numbers from memory.
@@ -29,6 +31,8 @@ class NotSetUp(SummaryError):
 
 def _ask(call, client, **request):
     """Send one request, turning every failure into a message for the user."""
+    if demo.ON:  # visitors must never be able to spend the owner's money
+        raise NotSetUp
     try:
         client = client or anthropic.Anthropic()
         response = getattr(client.beta.messages, call)(

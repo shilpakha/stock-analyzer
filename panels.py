@@ -3,6 +3,8 @@ import streamlit as st
 
 import analysis
 import cached
+import data
+import demo
 import store
 
 SLIDERS = {  # limit: (label, lowest, highest, step, format)
@@ -45,6 +47,16 @@ def limits_panel(limits):
         st.button("Reset to defaults", on_click=_reset, disabled=not changed)
 
 
+def reset_demo():
+    store.reset_demo()
+    _show(analysis.DEFAULT_LIMITS)
+
+
+def sample_names() -> dict[str, str]:
+    """The demo's companies by symbol, in alphabetical order."""
+    return {m["symbol"]: m["name"] for m in sorted(data.search(""), key=lambda m: m["name"])}
+
+
 def open_company(symbol):
     st.session_state["query"] = symbol
     st.switch_page("views/stock.py")
@@ -52,6 +64,11 @@ def open_company(symbol):
 
 def pick_company(key, default=""):
     """A search box and a list of matches. Returns (symbol, name), or (None, None)."""
+    if demo.ON:
+        names = sample_names()
+        symbol = st.selectbox("Company", list(names), index=list(names).index(default) if default else None,
+                              format_func=names.get, placeholder="Choose a sample company", key=f"{key}-company")
+        return symbol, names.get(symbol)
     left, right = st.columns(2)
     query = left.text_input("Company name or symbol", default, key=f"{key}-company").strip()
     matches = cached.search(query) if query else []
